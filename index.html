@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>석기마을 — 통파일 백그라운드 프로토타입</title>
+<style>
+:root{--bg:#1a140e;--panel:#2a2118;--line:#4a3a28;--txt:#e8dcc8;--dim:#9a8a70;--acc:#e8a838;--hp:#c03828;--cap:#38a868;}
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Apple SD Gothic Neo','Noto Sans KR',sans-serif;-webkit-tap-highlight-color:transparent;}
+body{background:var(--bg);color:var(--txt);min-height:100vh;display:flex;flex-direction:column;align-items:center;}
+.wrap{width:100%;max-width:480px;padding:12px;display:flex;flex-direction:column;gap:10px;}
+h1{font-size:18px;color:var(--acc);letter-spacing:1px;display:flex;justify-content:space-between;align-items:center;}
+h1 small{font-size:10px;color:var(--dim);font-weight:400;}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;}
+.row{display:flex;gap:8px;align-items:center;}
+.btn{flex:1;background:var(--line);color:var(--txt);border:1px solid #5a4830;border-radius:8px;padding:12px;font-size:14px;cursor:pointer;transition:.1s;}
+.btn:active{transform:scale(.96);background:var(--acc);color:#1a140e;}
+.btn:disabled{opacity:.35;transform:none;}
+.btn.hot{background:var(--acc);color:#1a140e;font-weight:700;}
+.bar{height:10px;background:#15100a;border-radius:5px;overflow:hidden;margin-top:4px;}
+.bar>i{display:block;height:100%;background:var(--hp);transition:width .3s;}
+.bar.cap>i{background:var(--cap);}
+.petname{font-size:16px;font-weight:700;}
+.stats{font-size:11px;color:var(--dim);display:flex;gap:10px;margin-top:4px;}
+.arena{display:flex;gap:10px;}
+.arena .panel{flex:1;text-align:center;}
+.log{font-size:11px;color:var(--dim);height:88px;overflow-y:auto;line-height:1.6;background:#15100a;border-radius:8px;padding:8px;}
+.log b{color:var(--acc);}
+.team{display:flex;gap:6px;flex-wrap:wrap;}
+.team .chip{background:#15100a;border:1px solid var(--line);border-radius:16px;padding:4px 10px;font-size:11px;cursor:pointer;}
+.team .chip.on{border-color:var(--acc);color:var(--acc);}
+.hidden{display:none;}
+.lv{color:var(--acc);font-weight:700;}
+.bigpet{font-size:42px;margin:2px 0;}
+footer{font-size:10px;color:var(--dim);text-align:center;padding:8px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>석기마을 <small>stoneage.db · 701종 펫</small></h1>
+
+  <div id="pick" class="panel">
+    <div style="font-size:13px;margin-bottom:8px;">첫伙伴을 골라라</div>
+    <div class="row" id="starters"></div>
+  </div>
+
+  <div id="game" class="hidden">
+    <div class="arena">
+      <div class="panel">
+        <div style="font-size:11px;color:var(--dim);">나의 펫</div>
+        <div class="bigpet">🪨</div>
+        <div class="petname" id="myName">-</div>
+        <div class="stats"><span class="lv" id="myLv">Lv.1</span><span id="myStats"></span></div>
+        <div class="bar"><i id="myHpBar" style="width:100%"></i></div>
+      </div>
+      <div class="panel">
+        <div style="font-size:11px;color:var(--dim);">야생 펫</div>
+        <div class="bigpet">❔</div>
+        <div class="petname" id="foeName">대기 중</div>
+        <div class="stats"><span class="lv" id="foeLv"></span><span id="foeStats"></span></div>
+        <div class="bar"><i id="foeHpBar" style="width:100%"></i></div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:10px;">
+      <div class="row">
+        <button class="btn" id="btnAtk" onclick="attack()">🗿 공격</button>
+        <button class="btn" id="btnCap" onclick="capture()">🪢 포획 (<span id="stones">10</span>)</button>
+        <button class="btn" id="btnRun" onclick="flee()">🏃 도망</button>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button class="btn hot" id="btnFind" onclick="find()">🌿 탐색하기</button>
+      </div>
+    </div>
+
+    <div class="log" id="log" style="margin-top:10px;"></div>
+
+    <div class="panel" style="margin-top:10px;">
+      <div style="font-size:11px;color:var(--dim);margin-bottom:6px;">내 팀 (<span id="teamCount">1</span>/3) · 돌 <span id="stones2">10</span>개</div>
+      <div class="team" id="team"></div>
+    </div>
+  </div>
+  <footer>원작 스톤에이지(넷마블 IP)의 시스템 데이터(계수·성장곡선)만 참고한 팬 프로토타입</footer>
+</div>
+<script>
+let PETS=[], me=null, foe=null, stones=10, team=[], busy=false, SPRITES={};
+const $=id=>document.getElementById(id);
+const rnd=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+function petImg(name, size){
+  const s = SPRITES[name];
+  if(s) return `<img src="${s}" style="width:${size}px;height:${size}px;image-rendering:pixelated;object-fit:contain;" alt="${name}">`;
+  return `<span style="font-size:${size*0.8}px">🪨</span>`;
+}
+Promise.all([
+  fetch('sprite_map.json').then(r=>r.json()).catch(()=>({})),
+  fetch('pets.json').then(r=>r.json())
+]).then(([m, p])=>{
+  SPRITES=m;
+  PETS=p.filter(x=>x.name&&x.name.length>=2&&x.growth>0&&x.hp>0&&x.atk>0);
+  const pool=PETS.filter(x=>x.growth<=4.6).sort((a,b)=>a.no-b.no);
+  const picks=[pool[0],pool[Math.floor(pool.length/2)],pool[pool.length-1]];
+  picks.forEach((p,i)=>{
+    const b=document.createElement('button');b.className='btn';
+    b.innerHTML=`<div class="bigpet" style="margin:0 auto;">${petImg(p.name, 56)}</div><b>${p.name}</b><br><span style="font-size:10px;color:var(--dim)">성장 ${p.growth} · 체${p.hp} 공${p.atk}</span>`;
+    b.onclick=()=>start(p); $('starters').appendChild(b);
+  });
+});
+
+function disp(p,lv){ // 표기 스탯 (원작_display 공식 기반)
+  return {
+    hp: Math.round((p.hp*4+p.atk+p.dfn+p.agi)*lv*1.2),
+    atk: Math.round((p.hp*0.1+p.atk+p.dfn*0.1+p.agi*0.05)*lv*0.9),
+    dfn: Math.round((p.hp*0.1+p.atk*0.1+p.dfn+p.agi*0.05)*lv*0.9),
+    agi: Math.round(p.agi*lv*0.5)
+  };
+}
+function start(p){
+  me={pet:p,lv:1,exp:0,hp:disp(p,1).hp};
+  team=[me];
+  $('pick').classList.add('hidden'); $('game').classList.remove('hidden');
+  log(`<b>${p.name}</b>와(과) 모험 시작!`); render();
+}
+function find(){
+  const tier=Math.min(10,Math.floor(me.lv/3));
+  const lo=1+tier*0.3, hi=1.5+tier*0.5;
+  const cands=PETS.filter(p=>p.growth>=4.4&&p.growth<=4.4+tier*0.15);
+  const p=cands.length?cands[rnd(0,cands.length-1)]:PETS[rnd(0,PETS.length-1)];
+  const flv=Math.max(1,Math.round(me.lv*(lo+Math.random()*(hi-lo))));
+  const s=disp(p,flv);
+  foe={pet:p,lv:flv,hp:s.hp,max:s.hp};
+  busy=false;
+  $('foeName').textContent=p.name; $('foeLv').textContent='Lv.'+flv;
+  $('foeStats').textContent=`체${s.hp} 공${s.atk} 방${s.dfn}`;
+  document.querySelectorAll('.bigpet')[1].innerHTML=petImg(p.name, 72);
+  $('foeHpBar').style.width='100%';
+  $('btnFind').disabled=true;
+  log(`야생 <b>${p.name}</b>(Lv.${flv}) 발견!`);
+  render();
+}
+function attack(){
+  if(!foe||busy)return; busy=true;
+  const ms=disp(me.pet,me.lv), fs=disp(foe.pet,foe.lv);
+  const dmg=Math.max(1,Math.round(ms.atk*(0.9+Math.random()*0.3)-fs.dfn*0.4));
+  foe.hp=Math.max(0,foe.hp-dmg);
+  $('foeHpBar').style.width=(foe.hp/foe.max*100)+'%';
+  log(`${me.pet.name}의 공격! <b>${dmg}</b> 데미지`);
+  if(foe.hp<=0){
+    const gain=Math.round(foe.lv*8+foe.pet.growth*10);
+    me.exp+=gain; log(`<b>${foe.name||foe.pet.name}</b> 격파! +${gain} EXP`);
+    while(me.exp>=me.lv*me.lv*20){me.exp-=me.lv*me.lv*20;me.lv++;log(`⭐ ${me.pet.name} Lv.${me.lv} 달성!`);}
+    me.hp=disp(me.pet,me.lv).hp;
+    endFoe(); render(); return;
+  }
+  const fdmg=Math.max(1,Math.round(fs.atk*(0.8+Math.random()*0.3)-ms.dfn*0.4));
+  me.hp=Math.max(0,me.hp-fdmg);
+  $('myHpBar').style.width=(me.hp/disp(me.pet,me.lv).hp*100)+'%';
+  log(`${foe.pet.name}의 반격! -${fdmg}`);
+  if(me.hp<=0){log(`💀 ${me.pet.name} 기절... 포획 실패`); endFoe();}
+  else busy=false;
+  render();
+}
+function capture(){
+  if(!foe||busy)return;
+  if(stones<=0){log('돌이 없다! 탐색으로 주워라');return;}
+  stones--; busy=true;
+  const hpPct=foe.hp/foe.max;
+  const chance=Math.min(0.95,(1-hpPct)*0.8+0.05+(foe.pet.growth<4.6?0.1:0));
+  log(`🪢 포획 투척... (확률 ${(chance*100).toFixed(0)}%)`);
+  if(Math.random()<chance){
+    log(`🎉 <b>${foe.pet.name}</b> 포획 성공!`);
+    if(team.length<3){team.push({pet:foe.pet,lv:foe.lv,exp:0,hp:foe.max});}
+    else log('팀이 가득 참 — 도감에만 기록');
+    endFoe();
+  } else {
+    log('아슬아슬하게 탈출당함...');
+    const ms=disp(me.pet,me.lv), fs=disp(foe.pet,foe.lv);
+    const fdmg=Math.max(1,Math.round(fs.atk*0.6-ms.dfn*0.3));
+    me.hp=Math.max(0,me.hp-fdmg);
+    if(me.hp<=0){log('💀 기절!'); endFoe();}
+    else busy=false;
+  }
+  render();
+}
+function flee(){ if(!foe)return; log('🏃 전장 이탈'); endFoe(); render(); }
+function endFoe(){ foe=null; $('foeName').textContent='대기 중'; $('foeLv').textContent=''; $('foeStats').textContent=''; document.querySelectorAll('.bigpet')[1].innerHTML='❔'; $('foeHpBar').style.width='100%'; $('btnFind').disabled=false; busy=false; }
+function render(){
+  if(!me)return;
+  const s=disp(me.pet,me.lv);
+  document.querySelectorAll('.bigpet')[0].innerHTML=petImg(me.pet.name, 72);
+  $('myName').textContent=me.pet.name; $('myLv').textContent='Lv.'+me.lv;
+  $('myStats').textContent=`체${s.hp} 공${s.atk} 방${s.dfn} 순${s.agi}`;
+  $('myHpBar').style.width=(me.hp/s.hp*100)+'%';
+  $('stones').textContent=stones; $('stones2').textContent=stones;
+  $('teamCount').textContent=team.length;
+  $('team').innerHTML=team.map((t,i)=>`<span class="chip ${t===me?'on':''}" onclick="switchPet(${i})">${t.pet.name} Lv.${t.lv}</span>`).join('');
+}
+function switchPet(i){ me=team[i]; log(`${me.pet.name}으로 교체`); render(); }
+function log(m){ const l=$('log'); l.innerHTML=`<div>${m}</div>`+l.innerHTML; }
+setInterval(()=>{ if(!document.hidden){ stones+=1; render(); } }, 8000); // idle 돌 수급
+</script>
+</body>
+</html>
